@@ -30,9 +30,16 @@ export interface DetectResult {
   agent: Agent;
   version?: string;
 }
+export interface GetPackageManagerConfigOptions {
+  cwd?: string;
+}
+export interface PackageManagerConfig {
+  saveExact?: boolean;
+}
 export interface ResolveCommandOptions {
   ignoreWorkspaceRootCheck?: boolean;
   minimumReleaseAge?: number;
+  saveExact?: boolean;
 }
 export interface ResolvedCommand {
   command: string;
@@ -59,6 +66,7 @@ export type DetectStrategyFn = (_: StrategyContext) => DetectResult | null | und
 // #region Functions
 export declare function constructCommand(_: AgentCommandValue, _: string[]): ResolvedCommand | null;
 export declare function detect(_?: DetectOptions): Promise<DetectResult | null>;
+export declare function getPackageManagerConfig(_: Agent, _?: GetPackageManagerConfigOptions): Promise<PackageManagerConfig>;
 export declare function getUserAgent(): Agent | null;
 export declare function resolveCommand(_: Agent, _: Command, _: string[], _?: ResolveCommandOptions): ResolvedCommand | null;
 // #endregion

@@ -2,7 +2,7 @@ import type { UserConfig } from 'tsdown'
 import { defineConfig } from 'tsdown'
 
 const config: UserConfig = defineConfig({
-  entry: ['./src/{index,commands,detect,constants}.ts'],
+  entry: ['./src/{index,commands,detect,config,constants}.ts'],
   platform: 'node',
   clean: true,
   dts: true,

@@ -325,6 +325,46 @@ describe('commands coverage cases', () => {
   })
 })
 
+describe('saveExact', () => {
+  it.each([
+    [
+      'npm',
+      'npm',
+      ['i', '--save-exact', 'vite'],
+    ],
+    [
+      'yarn',
+      'yarn',
+      ['add', '--exact', 'vite'],
+    ],
+    [
+      'yarn@berry',
+      'yarn',
+      ['add', '--exact', 'vite'],
+    ],
+    [
+      'pnpm',
+      'pnpm',
+      ['add', '--save-exact', 'vite'],
+    ],
+    [
+      'bun',
+      'bun',
+      ['add', '--exact', 'vite'],
+    ],
+  ] as const)('adds the exact flag for %s add', (agent, command, args) => {
+    expect(resolveCommand(agent, 'add', ['vite'], { saveExact: true })).toEqual({ command, args })
+  })
+
+  it('ignores agents without a known flag and other commands', () => {
+    expect(resolveCommand('deno', 'add', ['vite'], { saveExact: true })).toEqual(resolveCommand('deno', 'add', ['vite']))
+    expect(resolveCommand('pnpm', 'install', [], { saveExact: true })).toEqual({
+      command: 'pnpm',
+      args: ['i'],
+    })
+  })
+})
+
 describe('bun dedupe', () => {
   it('resolves to the native bun dedupe command', () => {
     expect(resolveCommand('bun', 'dedupe', [])).toEqual({

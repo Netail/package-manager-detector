@@ -47,6 +47,26 @@ export interface ResolveCommandOptions {
    * Ignored for yarn, aube and pnpm@6, which have no CLI flag for it.
    */
   minimumReleaseAge?: number
+  /**
+   * Save the exact version instead of a range on `add`, converted to each
+   * agent's own flag (`--save-exact` or `--exact`).
+   *
+   * Pass the value yourself, or read it from the package manager config with
+   * `getPackageManagerConfig()` from `package-manager-detector/config`.
+   * Ignored for agents without a known flag.
+   * @default false
+   */
+  saveExact?: boolean
+}
+
+/**
+ * Package manager settings that map to `resolveCommand` options.
+ */
+export interface PackageManagerConfig {
+  /**
+   * Whether the package manager is set to save exact versions.
+   */
+  saveExact?: boolean
 }
 
 /**

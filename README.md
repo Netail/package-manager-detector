@@ -124,6 +124,18 @@ const { command, args } = resolveCommand(pm.agent, 'add', ['@antfu/ni']) // { co
 console.log(`Detected the ${pm.agent} package manager. You can run a install with ${command} ${args.join(' ')}`)
 ```
 
+### Respecting Package Manager Config
+
+`resolveCommand` does not read any config, so it works in any runtime. Pass settings as options, or read them from the package manager with `getPackageManagerConfig` (Node.js only, it runs `<pm> config get`):
+
+```ts
+import { resolveCommand } from 'package-manager-detector/commands'
+import { getPackageManagerConfig } from 'package-manager-detector/config'
+
+const config = await getPackageManagerConfig('pnpm') // { saveExact: true } when save-exact is set
+resolveCommand('pnpm', 'add', ['vite'], { ...config }) // { command: 'pnpm', args: ['add', '--save-exact', 'vite'] }
+```
+
 You can check the source code or the [JSDocs](https://www.jsdocs.io/package/package-manager-detector) for more information.
 
 ## License

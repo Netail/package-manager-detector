@@ -19,6 +19,7 @@
     ".": "./dist/index.mjs",
     "./commands": "./dist/commands.mjs",
     "./detect": "./dist/detect.mjs",
+    "./config": "./dist/config.mjs",
     "./constants": "./dist/constants.mjs"
   },
   "main": "./dist/index.mjs",
@@ -31,6 +32,9 @@
       ],
       "detect": [
         "./dist/detect.d.mts"
+      ],
+      "config": [
+        "./dist/config.d.mts"
       ],
       "constants": [
         "./dist/constants.d.mts"
