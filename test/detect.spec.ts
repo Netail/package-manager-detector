@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { detect, getUserAgent, resolveAgent } from '../src/detect.ts'
+import { DEFAULT_STRATEGIES, detect, getUserAgent, resolveAgent } from '../src/detect.ts'
 
 let basicLog: MockInstance, errorLog: MockInstance, warnLog: MockInstance, infoLog: MockInstance
 
@@ -181,6 +181,146 @@ describe('packageJsonParser', () => {
   })
 })
 
+async function createProject(files: Record<string, string>) {
+  const cwd = await mkdtemp(path.join(tmpdir(), 'ni-'))
+  for (const [name, content] of Object.entries(files))
+    await writeFile(path.join(cwd, name), content)
+  return cwd
+}
+
+describe('strategy independence', () => {
+  it('lockfile resolves the version from package.json, like before', async () => {
+    const cwd = await createProject({
+      'yarn.lock': '',
+      'package.json': JSON.stringify({ packageManager: 'yarn@4.1.0' }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['lockfile'],
+    })).toEqual({ name: 'yarn', agent: 'yarn@berry', version: 'berry' })
+  })
+
+  it('lockfile falls back to the lock file name without package.json fields', async () => {
+    const cwd = await createProject({
+      'pnpm-lock.yaml': '',
+      'package.json': JSON.stringify({ name: 'p' }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['lockfile'],
+    })).toEqual({ name: 'pnpm', agent: 'pnpm' })
+  })
+
+  it('packageManager-field only looks at the packageManager field', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({
+        devEngines: {
+          packageManager: { name: 'pnpm' },
+        },
+      }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['packageManager-field'],
+    })).toBe(null)
+  })
+
+  it('devEngines-field only looks at the devEngines field', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({ packageManager: 'yarn@4.1.0' }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['devEngines-field'],
+    })).toBe(null)
+  })
+
+  it('rush works on its own and inside lockfile', async () => {
+    const cwd = await createProject({
+      'rush.json': '{}',
+      'package.json': JSON.stringify({ packageManager: 'npm@10.0.0' }),
+    })
+
+    expect(await detect({ cwd, stopDir: cwd })).toEqual({ name: 'pnpm', agent: 'pnpm-rush' })
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['rush'],
+    })).toEqual({ name: 'pnpm', agent: 'pnpm-rush' })
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      strategies: ['lockfile'],
+    })).toEqual({ name: 'pnpm', agent: 'pnpm-rush' })
+  })
+
+  it('default strategies prefer the packageManager field over a lock file', async () => {
+    const cwd = await createProject({
+      'pnpm-lock.yaml': '',
+      'package.json': JSON.stringify({ packageManager: 'yarn@4.1.0' }),
+    })
+
+    expect(await detect({ cwd, stopDir: cwd })).toEqual({ name: 'yarn', agent: 'yarn@berry', version: 'berry' })
+  })
+
+  it('reads package.json once per directory for both field strategies', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({ name: 'p' }),
+    })
+    const parser = vi.fn((content: string) => JSON.parse(content))
+
+    expect(await detect({ cwd, stopDir: cwd, packageJsonParser: parser })).toBe(null)
+    expect(parser).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('onUnknown', () => {
+  it('receives the raw `packageManager` value', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({ packageManager: 'future-pm@1.0.0' }),
+    })
+    const onUnknown = vi.fn(() => null)
+
+    expect(await detect({ cwd, stopDir: cwd, onUnknown })).toBe(null)
+    expect(onUnknown).toHaveBeenCalledWith('future-pm@1.0.0')
+  })
+
+  it('receives the `devEngines.packageManager.name` value', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({
+        devEngines: {
+          packageManager: { name: 'future-pm' },
+        },
+      }),
+    })
+    const onUnknown = vi.fn(() => null)
+
+    expect(await detect({ cwd, stopDir: cwd, onUnknown })).toBe(null)
+    expect(onUnknown).toHaveBeenCalledWith('future-pm')
+  })
+
+  it('can turn an unknown package manager into a result', async () => {
+    const cwd = await createProject({
+      'package.json': JSON.stringify({ packageManager: 'future-pm@1.0.0' }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      onUnknown: () => ({ name: 'npm', agent: 'npm' }),
+    }))
+      .toEqual({ name: 'npm', agent: 'npm' })
+  })
+})
+
 describe('coverage for detect and resolveAgent', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
@@ -274,5 +414,39 @@ describe('coverage for detect and resolveAgent', () => {
       agent: 'npm',
       version: '10.9.0',
     })
+  })
+})
+
+describe('strategy robustness', () => {
+  it('falls back to the lock file when devEngines.packageManager.version is not a string', async () => {
+    const cwd = await createProject({
+      'pnpm-lock.yaml': '',
+      'package.json': JSON.stringify({
+        devEngines: {
+          packageManager: { name: 'pnpm', version: 9 },
+        },
+      }),
+    })
+
+    expect(await detect({ cwd, stopDir: cwd })).toEqual({ name: 'pnpm', agent: 'pnpm' })
+  })
+
+  it('falls back to the lock file when onUnknown throws', async () => {
+    const cwd = await createProject({
+      'pnpm-lock.yaml': '',
+      'package.json': JSON.stringify({ packageManager: 'future-pm@1.0.0' }),
+    })
+
+    expect(await detect({
+      cwd,
+      stopDir: cwd,
+      onUnknown: () => {
+        throw new Error('boom')
+      },
+    })).toEqual({ name: 'pnpm', agent: 'pnpm' })
+  })
+
+  it('freezes DEFAULT_STRATEGIES', () => {
+    expect(Object.isFrozen(DEFAULT_STRATEGIES)).toBe(true)
   })
 })

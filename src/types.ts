@@ -49,7 +49,7 @@ export interface ResolveCommandOptions {
   minimumReleaseAge?: number
 }
 
-export type DetectStrategy = 'lockfile' | 'packageManager-field' | 'devEngines-field' | 'install-metadata'
+export type DetectStrategy = 'rush' | 'lockfile' | 'packageManager-field' | 'devEngines-field' | 'install-metadata'
 
 export interface DetectOptions {
   /**
@@ -62,14 +62,19 @@ export interface DetectOptions {
    * are executed in the order it's specified for every directory that it iterates
    * upwards from the `cwd`.
    *
-   * - `'lockfile'`: Look up for lock files.
+   * - `'rush'`: Look up for a `rush.json` file (Rush monorepos wrapping pnpm).
+   * - `'lockfile'`: Look up for `rush.json` and lock files. When one is found, the
+   *   `packageManager` or `devEngines.packageManager` field in package.json is used
+   *   to resolve the version (e.g. `yarn@berry`).
    * - `'packageManager-field'`: Look up for the `packageManager` field in package.json.
    * - `'devEngines-field'`: Look up for the `devEngines.packageManager` field in package.json.
    * - `'install-metadata'`: Look up for installation metadata added by package managers.
    *
+   * A strategy that finds nothing falls through to the next one.
+   *
    * @default ['lockfile', 'packageManager-field', 'devEngines-field']
    */
-  strategies?: DetectStrategy[]
+  strategies?: readonly DetectStrategy[]
   /**
    * Callback when unknown package manager from package.json.
    * @param packageManager - The `packageManager` value from package.json file.

@@ -42,7 +42,8 @@ By default, the `detect` API searches through the current directory for lock fil
 
 The strategies can be configured through `detect`'s `strategies` option with the following accepted strategies:
 
-- `'lockfile'`: Look up for lock files.
+- `'lockfile'`: Look up for `rush.json` and lock files. When one is found, the `packageManager` or `devEngines.packageManager` field in package.json is used to resolve the version (e.g. `yarn@berry`).
+- `'rush'`: Look up for a `rush.json` file only (Rush monorepos wrapping pnpm).
 - `'packageManager-field'`: Look up for the `packageManager` field in package.json.
 - `'devEngines-field'`: Look up for the `devEngines.packageManager` field in package.json.
 - `'install-metadata'`: Look up for installation metadata added by package managers.

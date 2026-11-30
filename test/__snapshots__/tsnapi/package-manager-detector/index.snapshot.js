@@ -11,6 +11,7 @@ export function resolveCommand(_, _, _, _) {}
 // #region Variables
 export var AGENTS /* const */
 export var COMMANDS /* const */
+export var DEFAULT_STRATEGIES /* const */
 export var INSTALL_METADATA /* const */
 export var INSTALL_PAGE /* const */
 export var LOCKS /* const */

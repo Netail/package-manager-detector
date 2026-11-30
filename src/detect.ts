@@ -1,4 +1,4 @@
-import type { Agent, AgentName, DetectOptions, DetectResult } from './types'
+import type { Agent, AgentName, DetectOptions, DetectResult, DetectStrategy } from './types'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -45,16 +45,90 @@ function* lookup(cwd: string = process.cwd()): Generator<string, undefined, void
   }
 }
 
-async function parsePackageJson(
+async function readPackageJson(
   filepath: string,
   options: DetectOptions,
-): Promise<DetectResult | null> {
-  if (!filepath || !(await pathExists(filepath, 'file'))) {
+): Promise<Record<string, any> | null> {
+  if (!(await pathExists(filepath, 'file'))) {
     return null
   }
 
-  return await handlePackageManager(filepath, options)
+  try {
+    const content = await fs.readFile(filepath, 'utf8')
+    return options.packageJsonParser
+      ? await options.packageJsonParser(content, filepath)
+      : JSON.parse(content)
+  }
+  catch {
+    return null
+  }
 }
+
+function resolvePackageManagerField(
+  pkg: Record<string, any>,
+  options: DetectOptions,
+): DetectResult | null {
+  const raw = pkg.packageManager
+  if (typeof raw !== 'string')
+    return null
+
+  const [name, ver] = raw.replace(/^\^/, '').split('@')
+  return resolveOrUnknown(name, ver, raw, options)
+}
+
+function resolveDevEnginesField(
+  pkg: Record<string, any>,
+  options: DetectOptions,
+): DetectResult | null {
+  const devEngines = pkg.devEngines?.packageManager
+  if (typeof devEngines?.name !== 'string')
+    return null
+
+  return resolveOrUnknown(devEngines.name, devEngines.version, devEngines.name, options)
+}
+
+// What `lockfile` uses to resolve the version: `packageManager` when it is
+// set, otherwise `devEngines.packageManager`.
+function resolvePackageJsonFields(
+  pkg: Record<string, any>,
+  options: DetectOptions,
+): DetectResult | null {
+  return typeof pkg.packageManager === 'string'
+    ? resolvePackageManagerField(pkg, options)
+    : resolveDevEnginesField(pkg, options)
+}
+
+function isRush(directory: string): Promise<boolean> {
+  return pathExists(path.join(directory, 'rush.json'), 'file')
+}
+
+// Like before the strategies were split: a malformed field (e.g. a numeric
+// `devEngines.packageManager.version`) or a throwing `onUnknown` must not abort
+// detection, so later strategies and parent directories still run.
+function resolveOrUnknown(
+  name: string,
+  ver: unknown,
+  raw: string,
+  options: DetectOptions,
+): DetectResult | null {
+  try {
+    return resolveAgent(name as AgentName, normalizeAgentVersion(ver as string | undefined))
+      ?? options.onUnknown?.(raw)
+      ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * The default detection strategies, in the order they run for every directory.
+ */
+export const DEFAULT_STRATEGIES: readonly DetectStrategy[] = Object.freeze([
+  'lockfile',
+  'packageManager-field',
+  'devEngines-field',
+])
 
 /**
  * Detects the package manager used in the project.
@@ -64,7 +138,7 @@ async function parsePackageJson(
 export async function detect(options: DetectOptions = {}): Promise<DetectResult | null> {
   const {
     cwd,
-    strategies = ['lockfile', 'packageManager-field', 'devEngines-field'],
+    strategies = DEFAULT_STRATEGIES,
   } = options
 
   let stopDir: ((dir: string) => boolean) | undefined
@@ -77,35 +151,51 @@ export async function detect(options: DetectOptions = {}): Promise<DetectResult 
   }
 
   for (const directory of lookup(cwd)) {
+    // The `package.json`-based strategies share one read per directory.
+    let packageJson: Promise<Record<string, any> | null> | undefined
+    const readPackageJsonAtDirectory = () =>
+      (packageJson ??= readPackageJson(path.join(directory, 'package.json'), options))
+
     for (const strategy of strategies) {
       switch (strategy) {
+        case 'rush': {
+          if (await isRush(directory))
+            return { name: 'pnpm', agent: 'pnpm-rush' }
+          break
+        }
+        case 'packageManager-field': {
+          const pkg = await readPackageJsonAtDirectory()
+          if (pkg) {
+            const result = resolvePackageManagerField(pkg, options)
+            if (result)
+              return result
+          }
+          break
+        }
+        case 'devEngines-field': {
+          const pkg = await readPackageJsonAtDirectory()
+          if (pkg) {
+            const result = resolveDevEnginesField(pkg, options)
+            if (result)
+              return result
+          }
+          break
+        }
         case 'lockfile': {
           // Rush monorepos wrap pnpm with `rush-pnpm`; detect them before
-          // falling back to the regular lock file lookup.
-          if (await pathExists(path.join(directory, 'rush.json'), 'file')) {
+          // the regular lock file lookup.
+          if (await isRush(directory))
             return { name: 'pnpm', agent: 'pnpm-rush' }
-          }
           // Look up for lock files
           for (const lock of Object.keys(LOCKS)) {
             if (await pathExists(path.join(directory, lock), 'file')) {
               const name = LOCKS[lock]
-              const result = await parsePackageJson(path.join(directory, 'package.json'), options)
-              if (result) {
-                return result
-              }
-              else {
-                return { name, agent: name }
-              }
+              // `package.json` carries the version a lock file lacks,
+              // e.g. to tell `yarn@berry` from classic yarn.
+              const pkg = await readPackageJsonAtDirectory()
+              const result = pkg && resolvePackageJsonFields(pkg, options)
+              return result || { name, agent: name }
             }
-          }
-          break
-        }
-        case 'packageManager-field':
-        case 'devEngines-field': {
-          // Look up for package.json
-          const result = await parsePackageJson(path.join(directory, 'package.json'), options)
-          if (result) {
-            return result
           }
           break
         }
@@ -146,53 +236,6 @@ export async function detect(options: DetectOptions = {}): Promise<DetectResult 
  */
 export function normalizeAgentVersion(version: string | undefined): string | undefined {
   return version?.match(/\d+(\.\d+){0,2}/)?.[0] ?? version
-}
-
-function getNameAndVer(
-  pkg: {
-    packageManager?: string
-    devEngines?: {
-      packageManager?: {
-        name?: string
-        version?: string
-      }
-    }
-  },
-): { name: string, ver: string | undefined } | undefined {
-  if (typeof pkg.packageManager === 'string') {
-    const [name, ver] = pkg.packageManager.replace(/^\^/, '').split('@')
-    return {
-      name,
-      ver: normalizeAgentVersion(ver),
-    }
-  }
-  if (typeof pkg.devEngines?.packageManager?.name === 'string') {
-    return {
-      name: pkg.devEngines.packageManager.name,
-      ver: normalizeAgentVersion(pkg.devEngines.packageManager.version),
-    }
-  }
-  return undefined
-}
-
-async function handlePackageManager(
-  filepath: string,
-  options: DetectOptions,
-): Promise<DetectResult | null> {
-  // read `packageManager` field in package.json using an optional custom parser
-  try {
-    const content = await fs.readFile(filepath, 'utf8')
-    const pkg = options.packageJsonParser
-      ? await options.packageJsonParser(content, filepath)
-      : JSON.parse(content)
-
-    const nameAndVer = getNameAndVer(pkg)
-    if (nameAndVer) {
-      return resolveAgent(nameAndVer.name as AgentName, nameAndVer.ver) ?? options.onUnknown?.(pkg.packageManager) ?? null
-    }
-  }
-  catch { }
-  return null
 }
 
 /**

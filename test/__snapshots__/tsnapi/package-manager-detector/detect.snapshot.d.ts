@@ -7,3 +7,7 @@ export declare function getUserAgent(): Agent | null;
 export declare function normalizeAgentVersion(_: string | undefined): string | undefined;
 export declare function resolveAgent(_: AgentName, _?: string): DetectResult | undefined;
 // #endregion
+
+// #region Variables
+export declare const DEFAULT_STRATEGIES: readonly DetectStrategy[];
+// #endregion

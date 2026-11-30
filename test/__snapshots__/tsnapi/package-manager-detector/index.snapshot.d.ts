@@ -20,7 +20,7 @@ export interface AgentCommands {
 }
 export interface DetectOptions {
   cwd?: string;
-  strategies?: DetectStrategy[];
+  strategies?: readonly DetectStrategy[];
   onUnknown?: (_: string) => DetectResult | null | undefined;
   stopDir?: string | ((_: string) => boolean);
   packageJsonParser?: (_: string, _: string) => any | Promise<any>;
@@ -45,7 +45,7 @@ export type Agent = "npm" | "yarn" | "yarn@berry" | "pnpm" | "pnpm@6" | "pnpm-ru
 export type AgentCommandValue = (string | number)[] | ((_: string[]) => string[]) | null;
 export type AgentName = "npm" | "yarn" | "pnpm" | "bun" | "deno" | "nub" | "aube" | "upm";
 export type Command = keyof AgentCommands;
-export type DetectStrategy = "lockfile" | "packageManager-field" | "devEngines-field" | "install-metadata";
+export type DetectStrategy = "rush" | "lockfile" | "packageManager-field" | "devEngines-field" | "install-metadata";
 // #endregion
 
 // #region Functions
@@ -58,6 +58,7 @@ export declare function resolveCommand(_: Agent, _: Command, _: string[], _?: Re
 // #region Variables
 export declare const AGENTS: Agent[];
 export declare const COMMANDS: Record<Agent, AgentCommands>;
+export declare const DEFAULT_STRATEGIES: readonly DetectStrategy[];
 export declare const INSTALL_METADATA: Record<string, AgentName>;
 export declare const INSTALL_PAGE: Record<Agent, string>;
 export declare const LOCKS: Record<string, AgentName>;
