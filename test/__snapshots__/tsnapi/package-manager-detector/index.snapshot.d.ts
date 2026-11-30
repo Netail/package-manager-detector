@@ -20,7 +20,7 @@ export interface AgentCommands {
 }
 export interface DetectOptions {
   cwd?: string;
-  strategies?: readonly DetectStrategy[];
+  strategies?: readonly (DetectStrategy | DetectStrategyFn)[];
   onUnknown?: (_: string) => DetectResult | null | undefined;
   stopDir?: string | ((_: string) => boolean);
   packageJsonParser?: (_: string, _: string) => any | Promise<any>;
@@ -38,6 +38,13 @@ export interface ResolvedCommand {
   command: string;
   args: string[];
 }
+export interface StrategyContext {
+  directory: string;
+  cwd: string;
+  options: DetectOptions;
+  pathExists: (_: string, _: "file" | "dir") => Promise<boolean>;
+  stop: () => void;
+}
 // #endregion
 
 // #region Types
@@ -46,6 +53,7 @@ export type AgentCommandValue = (string | number)[] | ((_: string[]) => string[]
 export type AgentName = "npm" | "yarn" | "pnpm" | "bun" | "deno" | "nub" | "aube" | "upm";
 export type Command = keyof AgentCommands;
 export type DetectStrategy = "rush" | "lockfile" | "packageManager-field" | "devEngines-field" | "install-metadata";
+export type DetectStrategyFn = (_: StrategyContext) => DetectResult | null | undefined | Promise<DetectResult | null | undefined>;
 // #endregion
 
 // #region Functions
